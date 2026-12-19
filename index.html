@@ -36,12 +36,16 @@ input:focus{outline:2px solid var(--accent-petrol)}
 .step span:first-child{flex:none;width:24px;color:var(--text-secondary)}.step span:nth-child(2){flex:1}
 .step[aria-current=true]{border-color:var(--accent-petrol);background:color-mix(in srgb,var(--accent-petrol) 12%,transparent)}
 figure{text-align:center;margin-top:16px}figure svg{width:100%;max-width:200px;display:block;margin:0 auto}
+#flash{position:fixed;inset:0;z-index:2000;background:#FFFFFF;opacity:0;pointer-events:none}
+#flash.go{animation:fl 1.8s steps(1,end) 1}
+@keyframes fl{0%{opacity:1}16%{opacity:0}33%{opacity:1}50%{opacity:0}66%{opacity:1}100%{opacity:0}}
 nav{position:fixed;left:0;right:0;bottom:0;padding:8px 16px calc(env(safe-area-inset-bottom) + 8px);background:var(--bg-primary);border-top:1px solid var(--bg-border)}
 nav .seg{max-width:528px;margin:0 auto}
 #mode{position:fixed;right:16px;bottom:calc(env(safe-area-inset-bottom) + 80px);width:40px;height:40px;border-radius:12px;border:1px solid var(--bg-border-strong);background:var(--bg-secondary);color:var(--text-secondary)}
 </style></head><body>
 <main id="app" class="stack"></main>
 <button id="mode" aria-label="Toggle light/dark mode">◐</button>
+<div id="flash"></div>
 <nav><div class="seg" id="nav"></div></nav>
 <script>
 const KEY='mm.tracker', V=1;
@@ -96,6 +100,18 @@ let tab='ex', filter=day===1?'A':day===3?'B':day===5?'C':'All', open={}, msg='';
 const level=e=>e.s.slice(0,S.step[e.id]).reduce((m,x)=>Math.max(m,x[3]||0),0);
 function week(){const [y,m,d]=S.start.split('-').map(Number),n=new Date();return Math.floor((Date.UTC(n.getFullYear(),n.getMonth(),n.getDate())-Date.UTC(y,m-1,d))/6048e5)+1}
 const month=()=>Math.min(3,Math.max(1,Math.ceil(week()/4)));
+let T=null,wl=null;
+const fmt=n=>Math.floor(n/60)+':'+String(n%60).padStart(2,'0');
+function dur(e){const [name,,t]=e.s[Math.min(S.step[e.id],e.s.length-1)],k=/side|leg/.test(t)?2:1,m=t.match(/^(\d+)\s*s\b/);
+  if(m)return +m[1]*k;const h=name.match(/(\d+) s\b/);return parseInt(t)*(h?+h[1]+2:4)*k}
+function tick(){
+  document.querySelectorAll('[data-timer]').forEach(b=>{const id=b.dataset.timer,on=T&&T.id===id,d=dur(EX.find(x=>x.id===id));
+    b.textContent=on?fmt(Math.max(0,Math.ceil((T.end-Date.now())/1000)))+' · Stop':'Timer '+fmt(d);b.classList.toggle('primary',!!on)});
+  if(T&&Date.now()>=T.end){T=null;wl?.release?.().catch(()=>{});wl=null;flash();tick()}
+}
+function flash(){const f=$('#flash');f.className='';void f.offsetWidth;f.className='go';navigator.vibrate?.([200,100,200])}
+setInterval(()=>{if(T)tick()},250);
+document.addEventListener('visibilitychange',()=>{if(T)tick()});
 function card(e){
   const i=S.step[e.id],fin=i>=e.s.length,[name,sets,target]=e.s[Math.min(i,e.s.length-1)];
   const n=week()===8?Math.max(1,sets-1):sets, t=iso(new Date()), d=(S.done[t]||{})[e.id]||0;
@@ -104,6 +120,7 @@ function card(e){
   <div class="row"><span class="l">${e.g} · ${esc(e.n)}</span><span class="badge${fin?' ok':''}">${lv?'L'+lv:'L0'}</span></div>
   <h2>${name}</h2><div class="s">${n} × ${target}${fin?' · maintain':` · step ${i+1} of ${e.s.length}`}</div>
   ${picture(e.id)}
+  <button class="btn" data-a="timer" data-timer="${e.id}" style="width:100%;margin-top:16px"></button>
   <div class="sets">${Array.from({length:n},(_,k)=>`<button class="set" data-a="set" data-n="${k+1}" aria-pressed="${k<d}">Set ${k+1}</button>`).join('')}</div>
   <details ${open[e.id]?'open':''}><summary class="l">Log &amp; all steps ▾</summary>
    <div class="stack" style="margin-top:16px">
@@ -160,9 +177,10 @@ document.addEventListener('click',ev=>{
   if(a==='go'){S.step[id]=+n;if(S.done[t])delete S.done[t][id]}
   if(a==='del'){if(!confirm('Delete this entry?'))return;S.log.splice(+n,1)}
   if(a==='reset'){if(!confirm('Reset levels, sets, start date and delete log?'))return;const th=S.theme;S=fresh();S.theme=th;open={};stored=true;msg='Start values restored.';scrollTo(0,0)}
+  if(a==='timer'){if(T&&T.id===id)T=null;else{T={id,end:Date.now()+dur(e)*1000};navigator.wakeLock?.request('screen').then(w=>wl=w).catch(()=>{})}tick();return}
   if(a==='export'){exportData();return}
   if(a==='import'){$('#file').click();return}
-  save();render();
+  save();render();tick();
 });
 document.addEventListener('toggle',ev=>{const c=ev.target.closest?.('[data-ex]');if(c)open[c.dataset.ex]=ev.target.open},true);
 document.addEventListener('change',async ev=>{
@@ -173,7 +191,7 @@ document.addEventListener('change',async ev=>{
   }
 });
 $('#mode').onclick=()=>{const h=document.documentElement,c=h.dataset.theme||(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light');S.theme=h.dataset.theme=c==='dark'?'light':'dark';save()};
-render();
+render();tick();
 navigator.storage?.persist?.();
 if('serviceWorker' in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('sw.js').catch(()=>{});
 </script></body></html>
